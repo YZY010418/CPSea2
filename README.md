@@ -90,6 +90,22 @@ Successful structures appear under `structures/<shard>/`, with receptor chain `R
 
 AFDB-multimer has been released recently, but it is not included in the current version of CPSea2 because we have not yet found a separately downloadable package. Nevertheless, we expect that these data can be processed using a script similar to the PDB pipeline, with an additional pLDDT-based confidence filter. We plan to explore the inclusion of AFDB-multimer data in future work.
 
+## CPbase integrity tools
+
+The source-miner guards in `scripts/cpbase_integrity.py` preserve complete AFDB domain suffixes, reject appending the new six-column ResID schema to legacy files, and check every PDB ligand C–N link including both caps (0.8–1.8 Å). PDB caps and core residues receive distinct residue numbers. Apply these guards to a legacy mining checkout with:
+
+```bash
+python3 scripts/patch_cpbase_miners.py /path/to/CPSea-2
+```
+
+The patcher validates all expected edit locations first and keeps original script backups. The mining scripts themselves remain outside this repository.
+
+`scripts/repair_afdb_resid.py` resolves the known truncated-source/`NA` records against original metadata and domain PDBs, requiring a unique match. Its `resolve` and `apply` commands write separate repair manifests and corrected shards; SHA-256 checks verify that unlisted rows are unchanged.
+
+For PDB releases, `scripts/audit_pdb_release.py` checks capped-ligand geometry, backbone atoms, residue numbering, explicit bond references, metadata membership and lengths, and receptor-map coverage. It can reconstruct postprocessing results from original backups. `scripts/finalize_pdb_release.py` removes unresolved broken ligands, preserves surviving sample IDs, synchronizes metadata and clustering membership, and validates every serialized CIF while producing the archive. These two tools require `gemmi`; final archive compression also requires `pigz`. Run either script with `--help` for its input paths. Original structures and metadata are retained.
+
+Regression checks: `python3 -m unittest discover -s tests -v` (CIF tests require `gemmi`).
+
 ## 🎲 Sample CPcap
 
 Generate and minimize CPcap conformers in batches, stopping when cluster growth saturates.
