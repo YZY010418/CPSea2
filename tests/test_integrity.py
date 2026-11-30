@@ -7,11 +7,17 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from cpbase_integrity import split_domain_id, validate_resid_header, RESIDUE_METADATA_HEADER, peptide_links
+from cpbase_integrity import split_domain_id, validate_resid_header, RESIDUE_METADATA_HEADER, peptide_links, replace_whitespace_field
 from repair_afdb_resid import apply
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_ligand_id_replacement_cannot_change_residue_ids(self):
+        row = 'A  14 . R 4 4\n'
+        self.assertEqual(replace_whitespace_field(row, 5, '1'), 'A  14 . R 4 1\n')
+        self.assertEqual(replace_whitespace_field('A 11 . R 1 11,12\n', 5, '1,2'),
+                         'A 11 . R 1 1,2\n')
+
     def test_complete_domain_suffix(self):
         for domain in (0, 1, 9, 10, 11, 12, 100):
             self.assertEqual(split_domain_id(f'AF-X-F1_{domain}'), ('AF-X-F1', str(domain)))

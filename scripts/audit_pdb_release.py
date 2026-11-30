@@ -135,6 +135,17 @@ def check_bond_references(block):
                 raise ValueError(f'{block.name}: explicit bond references absent atom {key}')
 
 
+def prepare_rescue_text(text):
+    """Synchronize receptor atoms/bonds and cap IDs after legacy ligand removal."""
+    doc = gemmi.cif.read_string(text)
+    normalize_ligand_numbering(doc)
+    for block in doc:
+        if block.name.endswith('_receptor'):
+            prune_receptor(block)
+            check_bond_references(block)
+    return doc.as_string()
+
+
 def expected_from_backup(path, name, bad_ids):
     """Rebuild the intended postprocessing result from untouched original rows."""
     doc = gemmi.cif.read(str(path))

@@ -1,9 +1,17 @@
 """Shared guards for CPbase source miners (standard library only)."""
 import math
+import re
 
 RESIDUE_METADATA_HEADER = (
     'Source_ID\tDomain_ID\tCluster_ID\tLigand_ID\treceptor_res_ids\tligand_res_ids\n'
 )
+
+
+def replace_whitespace_field(line, column, value):
+    """Replace one generated CIF field without matching digits in other fields."""
+    fields = list(re.finditer(r'\S+', line))
+    start, end = fields[column].span()
+    return line[:start] + value + line[end:]
 
 
 def split_domain_id(source_id):

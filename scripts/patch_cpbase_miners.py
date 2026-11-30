@@ -41,10 +41,35 @@ def main():
             ('            window_seq_pos = seq_pos[aa_idx_AA]\n', '            if not all(cAA_peptide_links[aa_idx_cAA[0]:aa_idx_cAA[-1]]):\n                continue\n            window_seq_pos = seq_pos[aa_idx_AA]\n'),
         ],
     }
+    optional_updates = {
+        'RescueCPbasePDB_Structure.py': [
+            ('import argparse\n', 'import argparse\nfrom cpbase_integrity import replace_whitespace_field\nfrom audit_pdb_release import prepare_rescue_text\n'),
+            ('row_line = row_line.replace(old_token, new_token, 1)',
+             'row_line = replace_whitespace_field(row_line, ligand_col, new_token)'),
+            ('    cleaned_text = "".join(cleaned_lines)\n',
+             '    cleaned_text = prepare_rescue_text("".join(cleaned_lines))\n'),
+        ],
+        'check_ligand_amide_breaks.py': [
+            ('DEFAULT_EXCLUDE_COMPS = {b"ACE", b"NME", b"NH2", b"FOR", b"HOH", b"WAT"}',
+             'DEFAULT_EXCLUDE_COMPS = {b"HOH", b"WAT"}'),
+            ('    if G_STANDARD_ONLY:\n        return comp_b in AA3',
+             '    if comp_b in {b"ACE", b"NME", b"NH2", b"FOR"}:\n        return True\n    if G_STANDARD_ONLY:\n        return comp_b in AA3'),
+            ('except caps/waters.', 'except waters, including terminal caps.'),
+            ('        if dist > G_MAX_DIST:',
+             '        if not math.isfinite(dist) or not 0.8 <= dist <= G_MAX_DIST:'),
+            ('"reason": "too_long",', '"reason": "invalid_C_N_distance",'),
+            ('default checks all non-cap L-chain residues with N/C atoms',
+             'terminal caps are always checked; default also checks nonstandard L-chain residues with N/C atoms'),
+        ],
+    }
+    updates.update({name: edits for name, edits in optional_updates.items()
+                    if (args.directory/name).exists()})
     # Resolve all edits before changing any source file.
     prepared = [(args.directory/name, patched((args.directory/name).read_text(), replacements))
                 for name, replacements in updates.items()]
     shutil.copyfile(Path(__file__).with_name('cpbase_integrity.py'), args.directory/'cpbase_integrity.py')
+    if 'RescueCPbasePDB_Structure.py' in updates:
+        shutil.copyfile(Path(__file__).with_name('audit_pdb_release.py'), args.directory/'audit_pdb_release.py')
     for path, text in prepared:
         if text == path.read_text():
             continue

@@ -100,6 +100,8 @@ python3 scripts/patch_cpbase_miners.py /path/to/CPSea-2
 
 The patcher validates all expected edit locations first and keeps original script backups. The mining scripts themselves remain outside this repository.
 
+When present, it also patches the legacy PDB rescue and amide-check scripts: ligand-map edits target the exact column, unused receptor atoms and bonds are pruned, cap/core numbering is normalized, and terminal cap connections are included in distance checks. The patched rescue script requires `gemmi`. Use the full release auditor below to check metadata and detect duplicate atoms too.
+
 `scripts/repair_afdb_resid.py` resolves the known truncated-source/`NA` records against original metadata and domain PDBs, requiring a unique match. Its `resolve` and `apply` commands write separate repair manifests and corrected shards; SHA-256 checks verify that unlisted rows are unchanged.
 
 For PDB releases, `scripts/audit_pdb_release.py` checks capped-ligand geometry, backbone atoms, residue numbering, explicit bond references, metadata membership and lengths, and receptor-map coverage. It can reconstruct postprocessing results from original backups. `scripts/finalize_pdb_release.py` removes unresolved broken ligands, preserves surviving sample IDs, synchronizes metadata and clustering membership, and validates every serialized CIF while producing the archive. These two tools require `gemmi`; final archive compression also requires `pigz`. Run either script with `--help` for its input paths. Original structures and metadata are retained.
