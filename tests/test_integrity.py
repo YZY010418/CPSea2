@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -38,6 +39,23 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(peptide_links(atoms),[False,False])
         atoms.chain_id[2:]=['B']*4
         self.assertFalse(peptide_links(atoms)[0])
+
+    @unittest.skipUnless(shutil.which('pigz'), 'pigz required for streaming gzip repair')
+    def test_streaming_gzip_repair(self):
+        import gzip
+        from repair_afdb_resid import apply_gzip
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'map.tsv'
+            old = 'AF-X-F1_\tNA\t1\t2\t1-3\t5-9'
+            new = old.replace('AF-X-F1_\tNA', 'AF-X-F1\t11')
+            original = ('header\n' + old + '\nunchanged\n').encode()
+            with gzip.open(str(source) + '.gz', 'wb') as stream:
+                stream.write(original)
+            result = apply_gzip([{'file':str(source), 'line':2, 'old':old, 'new':new}], root/'fixed', 2)
+            with gzip.open(result[0]['output'], 'rb') as stream:
+                self.assertEqual(stream.read(), original.replace(old.encode(),new.encode()))
+            self.assertTrue(result[0]['verified'])
 
     def test_repair_preserves_all_other_bytes(self):
         with tempfile.TemporaryDirectory() as directory:

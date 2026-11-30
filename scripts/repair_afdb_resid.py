@@ -6,6 +6,8 @@ original columns. Metadata input contains original 15-column metadata rows.
 No match or multiple matches is an error, never a reason to guess a domain.
 """
 import argparse
+import gzip
+import subprocess
 import hashlib
 import json
 import re
@@ -82,12 +84,12 @@ def resolve(anomalies, metadata, domains):
     return patches
 
 
-def verify_output(path, rows, expected_original_hash, expected_output_hash):
+def verify_output(path, rows, expected_original_hash, expected_output_hash, compressed=False):
     """Re-read disk output and undo only listed fixes to reproduce input SHA256."""
     targets = sorted(rows)
     number = 0
     restored_hash, output_hash = hashlib.sha256(), hashlib.sha256()
-    with path.open("rb") as handle:
+    with (gzip.open(path, "rb") if compressed else path.open("rb")) as handle:
         while True:
             data = handle.read(8 * 1024 * 1024)
             if not data:
@@ -172,6 +174,75 @@ def apply(patches, output):
     return summaries
 
 
+def apply_gzip(patches, output, threads=4):
+    """Patch original gzip shards in one pass, then reverse-verify the output.
+
+    This avoids materializing and repeatedly reading multi-gigabyte plain TSVs.
+    pigz is used only for compression. Original gzip files are never modified.
+    """
+    grouped = defaultdict(dict)
+    for patch in patches:
+        rows = grouped[patch['file']]
+        if patch['line'] in rows:
+            raise ValueError('Duplicate patch line')
+        rows[patch['line']] = patch
+    output.mkdir(parents=True, exist_ok=True)
+    summaries = []
+    for filename, rows in grouped.items():
+        plain = Path(filename)
+        source = plain.with_name(plain.name + '.gz')
+        destination = output / source.name
+        temporary = destination.with_suffix('.gz.partial')
+        if destination.exists():
+            raise FileExistsError(destination)
+        before = source.stat()
+        targets = sorted(rows)
+        old_hash, new_hash = hashlib.sha256(), hashlib.sha256()
+        number = changed = 0
+        with gzip.open(source, 'rb') as src, temporary.open('xb') as dst:
+            compressor = subprocess.Popen(['pigz', '-p', str(threads), '-n', '-c'],
+                                          stdin=subprocess.PIPE, stdout=dst)
+            try:
+                while data := src.read(8 * 1024 * 1024):
+                    if not data.endswith(b'\n'):
+                        data += src.readline()
+                    old_hash.update(data)
+                    end = number + data.count(b'\n')
+                    in_block = targets[bisect_right(targets, number):bisect_right(targets, end)]
+                    if in_block:
+                        lines = data.splitlines(keepends=True)
+                        for target in in_block:
+                            patch = rows[target]
+                            index = target - number - 1
+                            if lines[index] != (patch['old'] + '\n').encode():
+                                raise ValueError(f'Original gzip row differs at {source}:{target}')
+                            lines[index] = (patch['new'] + '\n').encode()
+                            changed += 1
+                        data = b''.join(lines)
+                    new_hash.update(data)
+                    compressor.stdin.write(data)
+                    number = end
+                compressor.stdin.close()
+                if compressor.wait() != 0:
+                    raise RuntimeError('Compression failed')
+            except BaseException:
+                compressor.kill()
+                compressor.wait()
+                raise
+        after = source.stat()
+        if changed != len(rows) or (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise ValueError(f'Source changed or patches missing: {source}')
+        verify_output(temporary, rows, old_hash.hexdigest(), new_hash.hexdigest(), compressed=True)
+        temporary.replace(destination)
+        summary = dict(source=str(source), output=str(destination), rows=number - 1,
+                       changed=changed, source_sha256=old_hash.hexdigest(),
+                       output_sha256=new_hash.hexdigest(), verified=True)
+        summaries.append(summary)
+        (output / (source.name + '.audit.json')).write_text(json.dumps(summary, indent=2) + '\n')
+        print(json.dumps(summary), flush=True)
+    return summaries
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -183,6 +254,7 @@ def main():
     apply_args = sub.add_parser("apply")
     apply_args.add_argument("manifest", type=Path)
     apply_args.add_argument("output", type=Path)
+    apply_args.add_argument("--gzip", action="store_true", help="Patch sibling gzip inputs directly; requires pigz")
     args = parser.parse_args()
     if args.command == "resolve":
         patches = resolve(args.anomalies, args.metadata, args.domains)
@@ -191,7 +263,8 @@ def main():
             handle.write("\n")
         print(f"Resolved {len(patches)} rows with unique metadata/PDB evidence")
     else:
-        apply(json.loads(args.manifest.read_text()), args.output)
+        writer = apply_gzip if args.gzip else apply
+        writer(json.loads(args.manifest.read_text()), args.output)
 
 
 if __name__ == "__main__":
